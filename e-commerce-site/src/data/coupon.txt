@@ -1,0 +1,9 @@
+  'SAVE10': 0.10,      // 10% off
+  'SAVE20': 0.20,      // 20% off
+  'WELCOME': 200,      // ₹200 off
+  'FREESHIP': 0,       // Free shipping (₹100 off if total > ₹1000)
+  'DIWALI50': 500,     // ₹500 off
+  'FLAT30': 0.30,      // 30% off
+  'NEWYEAR': 0.15,     // 15% off
+  'SUMMER100': 100,    // ₹100 off
+  'VIP50': 0.50        // 50% off

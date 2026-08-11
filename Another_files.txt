@@ -1,0 +1,752 @@
+(1) App.jsx
+import React, { useState } from 'react';
+import { CartProvider } from './context/CartContext';
+import { CouponProvider } from './context/CouponContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { PRODUCTS } from './data/products';
+import ProductCard from './components/ProductCard';
+import Cart from './components/Cart';
+import FilterNav from './components/FilterNav';
+import CartSummary from './components/CartSummary';
+import Login from './components/Login';
+import Register from './components/Register';
+import './App.css';
+
+function AppContent() {
+  const { user, logout } = useAuth();
+  const [filter, setFilter] = useState('all');
+  const [showRegister, setShowRegister] = useState(false);
+
+  if (!user) {
+    return showRegister ? (
+      <Register onSwitch={() => setShowRegister(false)} />
+    ) : (
+      <Login onSwitch={() => setShowRegister(true)} />
+    );
+  }
+
+  const filteredProducts = PRODUCTS.filter(product => {
+    if (filter === 'all') return true;
+    return product.category === filter;
+  });
+
+  return (
+    <CouponProvider>
+      <div className="app">
+        <header className="header">
+          <h1 className="logo">🛍️ E-Shopping Cart</h1>
+          <CartSummary onLogout={logout} />
+        </header>
+        
+        <FilterNav filter={filter} setFilter={setFilter} />
+        
+        <div className="products-info">
+          <p>Showing {filteredProducts.length} products</p>
+        </div>
+        
+        <main className="grid">
+          {filteredProducts.length > 0 ? (
+            filteredProducts.map(product => (
+              <ProductCard key={product.id} product={product} />
+            ))
+          ) : (
+            <p className="no-products">No products found in this category.</p>
+          )}
+        </main>
+        
+        <section className="cart-section">
+          <Cart />
+        </section>
+      </div>
+    </CouponProvider>
+  );
+}
+
+function App() {
+  return (
+    <AuthProvider>
+      <CartProvider>
+        <AppContent />
+      </CartProvider>
+    </AuthProvider>
+  );
+}
+
+export default App;
+(2) AuthContext.jsx
+import React, { createContext, useContext, useState, useEffect } from 'react';
+
+const AuthContext = createContext();
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const savedUser = localStorage.getItem('user');
+    if (savedUser) {
+      setUser(JSON.parse(savedUser));
+    }
+    setIsLoading(false);
+  }, []);
+
+  const register = (email, password, name) => {
+    const existingUsers = JSON.parse(localStorage.getItem('users') || '[]');
+    if (existingUsers.find(u => u.email === email)) {
+      return { success: false, message: 'Email already registered' };
+    }
+
+    const newUser = { id: Date.now(), email, password, name };
+    existingUsers.push(newUser);
+    localStorage.setItem('users', JSON.stringify(existingUsers));
+    
+    setUser(newUser);
+    localStorage.setItem('user', JSON.stringify(newUser));
+    return { success: true, message: 'Registration successful!' };
+  };
+
+  const login = (email, password) => {
+    const users = JSON.parse(localStorage.getItem('users') || '[]');
+    const foundUser = users.find(u => u.email === email && u.password === password);
+
+    if (foundUser) {
+      setUser(foundUser);
+      localStorage.setItem('user', JSON.stringify(foundUser));
+      return { success: true, message: 'Login successful!' };
+    }
+    return { success: false, message: 'Invalid email or password' };
+  };
+
+  const logout = () => {
+    setUser(null);
+    localStorage.removeItem('user');
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, isLoading, register, login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used within AuthProvider");
+  return context;
+}
+(3) Cart.jsx
+import React, { useState } from 'react';
+import { useCart } from '../context/CartContext';
+import { useCoupon } from '../context/CouponContext';
+import './Cart.css';
+
+function Cart() {
+  const { items, total, dispatch } = useCart();
+  const { code, discount, finalTotal, message, isValid, applyCoupon, removeCoupon } = useCoupon();
+  const [inputCode, setInputCode] = useState('');
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
+
+  if (items.length === 0) {
+    return (
+      <div className="empty-cart">
+        <div className="empty-icon">🛒</div>
+        <p>Your cart is empty.</p>
+        <p className="empty-sub">Add some products to get started!</p>
+      </div>
+    );
+  }
+
+  const handleApply = () => {
+    applyCoupon(inputCode);
+    setInputCode('');
+  };
+
+  const handleCheckout = () => {
+    setIsCheckingOut(true);
+    setTimeout(() => {
+      dispatch({ type: 'CLEAR_CART' });
+      removeCoupon();
+      setIsCheckingOut(false);
+      alert("✓ Thank you for your purchase! Order placed successfully.");
+    }, 1500);
+  };
+
+  const updateQuantity = (id, change) => {
+    const item = items.find(i => i.id === id);
+    if (item) {
+      const newQty = item.quantity + change;
+      dispatch({ type: 'UPDATE_QUANTITY', id, quantity: newQty });
+    }
+  };
+
+  const savings = discount;
+
+  return (
+    <div className="cart-container">
+      <h2 className="cart-title">🛍️ Shopping Cart ({items.length} items)</h2>
+      
+      <div className="coupon-section">
+        {!code ? (
+          <>
+            <input 
+              type="text" 
+              placeholder="Enter coupon (e.g., SAVE10, DIWALI50)" 
+              className="coupon-input"
+              value={inputCode}
+              onChange={(e) => setInputCode(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleApply()}
+            />
+            <button className="apply-btn" onClick={handleApply}>Apply Code</button>
+          </>
+        ) : (
+          <div className="coupon-active">
+            <span>✓ Code: <strong>{code}</strong></span>
+            <button className="remove-coupon-btn" onClick={removeCoupon}>✕ Remove</button>
+          </div>
+        )}
+        <p className={`coupon-message ${isValid ? 'success' : 'error'}`}>
+          {message}
+        </p>
+      </div>
+
+      <div className="cart-items">
+        {items.map(item => (
+          <div key={item.id} className="cart-item">
+            <div className="cart-item-left">
+              <span className="cart-image">{item.image}</span>
+              <div className="cart-details">
+                <span className="cart-name">{item.name}</span>
+                <span className="cart-price-small">₹{item.price.toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+            
+            <div className="cart-item-right">
+              <div className="quantity-controls">
+                <button 
+                  className="qty-btn" 
+                  onClick={() => updateQuantity(item.id, -1)}
+                  disabled={item.quantity <= 1}
+                >
+                  −
+                </button>
+                <span className="qty-value">{item.quantity}</span>
+                <button 
+                  className="qty-btn" 
+                  onClick={() => updateQuantity(item.id, 1)}
+                >
+                  +
+                </button>
+              </div>
+              
+              <span className="cart-line-total">₹{(item.price * item.quantity).toLocaleString('en-IN')}</span>
+              
+              <button 
+                className="remove-btn"
+                onClick={() => dispatch({ type: 'REMOVE_ITEM', id: item.id })}
+                title="Remove item"
+              >
+                🗑️
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="cart-total">
+        <div className="total-row">
+          <span>Subtotal:</span>
+          <span>₹{total.toLocaleString('en-IN')}</span>
+        </div>
+        {discount > 0 && (
+          <div className="total-row discount-row">
+            <span>💰 Discount ({code}):</span>
+            <span>-₹{savings.toLocaleString('en-IN')}</span>
+          </div>
+        )}
+        {discount > 0 && (
+          <div className="total-row savings-row">
+            <span>✓ You Save:</span>
+            <span>₹{savings.toLocaleString('en-IN')}</span>
+          </div>
+        )}
+        <div className="total-row final-row">
+          <span>💳 Total:</span>
+          <span>₹{finalTotal.toLocaleString('en-IN')}</span>
+        </div>
+      </div>
+
+      <button 
+        className={`checkout-btn ${isCheckingOut ? 'loading' : ''}`}
+        onClick={handleCheckout}
+        disabled={isCheckingOut}
+      >
+        {isCheckingOut ? "⏳ Processing..." : "💳 Proceed to Checkout"}
+      </button>
+    </div>
+  );
+}
+
+export default Cart;
+(4) CartContext.jsx
+import React, { createContext, useContext, useReducer, useEffect } from 'react';
+
+const CartContext = createContext();
+
+function cartReducer(state, action) {
+  switch (action.type) {
+    case 'ADD_ITEM': {
+      const existing = state.items.find(item => item.id === action.item.id);
+      if (existing) {
+        return {
+          ...state,
+          items: state.items.map(item =>
+            item.id === action.item.id
+              ? { ...item, quantity: item.quantity + 1 }
+              : item
+          )
+        };
+      }
+      return { ...state, items: [...state.items, { ...action.item, quantity: 1 }] };
+    }
+    case 'REMOVE_ITEM':
+      return { ...state, items: state.items.filter(item => item.id !== action.id) };
+    case 'UPDATE_QUANTITY': {
+      const { id, quantity } = action;
+      if (quantity <= 0) {
+        return { ...state, items: state.items.filter(item => item.id !== id) };
+      }
+      return {
+        ...state,
+        items: state.items.map(item =>
+          item.id === id ? { ...item, quantity } : item
+        )
+      };
+    }
+    case 'CLEAR_CART':
+      return { ...state, items: [] };
+    case 'LOAD_CART':
+      return { ...state, items: action.items };
+    default:
+      return state;
+  }
+}
+
+export function CartProvider({ children }) {
+  const [state, dispatch] = useReducer(cartReducer, { items: [] });
+
+  useEffect(() => {
+    const savedCart = localStorage.getItem('shop-cart');
+    if (savedCart) {
+      dispatch({ type: 'LOAD_CART', items: JSON.parse(savedCart) });
+    }
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('shop-cart', JSON.stringify(state.items));
+  }, [state.items]);
+
+  const total = state.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+  const itemCount = state.items.reduce((sum, item) => sum + item.quantity, 0);
+
+  return (
+    <CartContext.Provider value={{ ...state, total, itemCount, dispatch }}>
+      {children}
+    </CartContext.Provider>
+  );
+}
+
+export function useCart() {
+  const context = useContext(CartContext);
+  if (!context) throw new Error("useCart must be used within a CartProvider");
+  return context;
+}
+(5) CartSummary.jsx
+import React from 'react';
+import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
+import './CartSummary.css';
+
+function CartSummary({ onLogout }) {
+  const { itemCount } = useCart();
+  const { user } = useAuth();
+
+  return (
+    <div className="cart-summary">
+      <div className="user-info">
+        {user && <span className="user-name">👤 {user.name}</span>}
+      </div>
+      <div className="cart-icon-container">
+        <span className="cart-icon">🛒</span>
+        <span className="cart-count">{itemCount}</span>
+      </div>
+      {user && (
+        <button className="logout-btn" onClick={onLogout}>
+          🚪 Logout
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default CartSummary;
+(6) CouponContext.jsx
+import React, { createContext, useContext, useState } from 'react';
+import { useCart } from './CartContext';
+
+const CouponContext = createContext();
+
+export function CouponProvider({ children }) {
+  const { total } = useCart();
+  const [code, setCode] = useState('');
+  const [discount, setDiscount] = useState(0);
+  const [message, setMessage] = useState('');
+  const [isValid, setIsValid] = useState(false);
+
+  const VALID_COUPONS = {
+     'SAVE10': 0.10,      // 10% off
+     'SAVE20': 0.20,      // 20% off
+     'WELCOME': 200,      // ₹200 off
+     'FREESHIP': 0,       // Free shipping (₹100 off if total > ₹1000)
+     'DIWALI50': 500,     // ₹500 off
+     'FLAT30': 0.30,      // 30% off
+     'NEWYEAR': 0.15,     // 15% off
+     'SUMMER100': 100,    // ₹100 off
+     'VIP50': 0.50 
+  };
+
+  const applyCoupon = (inputCode) => {
+    const upperCode = inputCode.toUpperCase().trim();
+    
+    if (!upperCode) {
+      setMessage('Please enter a code.');
+      setIsValid(false);
+      return;
+    }
+
+    if (VALID_COUPONS[upperCode]) {
+      setCode(upperCode);
+      const value = VALID_COUPONS[upperCode];
+      
+      if (value > 0 && value < 1) {
+        const discountAmount = total * value;
+        setDiscount(discountAmount);
+        setMessage(`✓ Success! ${value * 100}% discount applied.`);
+        setIsValid(true);
+      } else if (value === 0) {
+        if (total >= 1000) {
+          setDiscount(100);
+          setMessage('✓ Success! Free shipping (₹100 off) applied.');
+          setIsValid(true);
+        } else {
+          setMessage('✗ Order must be over ₹1000 for free shipping.');
+          setIsValid(false);
+          setDiscount(0);
+          return;
+        }
+      } else {
+        setDiscount(value);
+        setMessage(`✓ Success! ₹${value} discount applied.`);
+        setIsValid(true);
+      }
+    } else {
+      setDiscount(0);
+      setMessage('✗ Invalid coupon code.');
+      setIsValid(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setCode('');
+    setDiscount(0);
+    setMessage('');
+    setIsValid(false);
+  };
+
+  const finalTotal = Math.max(0, total - discount);
+
+  return (
+    <CouponContext.Provider value={{ 
+      code, discount, finalTotal, message, isValid, applyCoupon, removeCoupon 
+    }}>
+      {children}
+    </CouponContext.Provider>
+  );
+}
+
+export function useCoupon() {
+  const context = useContext(CouponContext);
+  if (!context) throw new Error("useCoupon must be used within a CouponProvider");
+  return context;
+}
+(7) FilterNav.jsx
+import React from 'react';
+import './FilterNav.css';
+
+function FilterNav({ filter, setFilter }) {
+  const filters = ['all', 'men', 'women'];
+  
+  return (
+    <nav className="filter-nav">
+      {filters.map(f => (
+        <button
+          key={f}
+          className={`nav-btn ${filter === f ? 'active' : ''}`}
+          onClick={() => setFilter(f)}
+        >
+          {f === 'all' && '🏪 All Products'}
+          {f === 'men' && '👨 Men'}
+          {f === 'women' && '👩 Women'}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+export default FilterNav;
+(8) Login.jsx
+import React, { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import './Auth.css';
+
+function Login({ onSwitch }) {
+  const { login } = useAuth();
+  const [email, setEmail] = useState('demo@example.com');
+  const [password, setPassword] = useState('demo123');
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    setError('');
+    setIsLoading(true);
+
+    setTimeout(() => {
+      const result = login(email, password);
+      if (result.success) {
+        window.location.reload();
+      } else {
+        setError(result.message);
+      }
+      setIsLoading(false);
+    }, 500);
+  };
+
+  return (
+    <div className="auth-container">
+      <div className="auth-card">
+        <div className="auth-header">
+          <h1>Welcome Back! 👋</h1>
+          <p>Sign in to your account</p>
+        </div>
+
+        <form onSubmit={handleLogin} className="auth-form">
+          <div className="form-group">
+            <label htmlFor="email">Email Address</label>
+            <input
+              id="email"
+              type="email"
+              placeholder="Enter your email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="password">Password</label>
+            <input
+              id="password"
+              type="password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+
+          {error && <div className="error-message">❌ {error}</div>}
+
+          <button type="submit" className="auth-btn" disabled={isLoading}>
+            {isLoading ? '⏳ Signing in...' : '🔓 Sign In'}
+          </button>
+        </form>
+
+        <div className="auth-footer">
+          <p>Don't have an account? <button onClick={onSwitch} className="switch-btn">Register here</button></p>
+        </div>
+
+        <div className="demo-credentials">
+          <p className="demo-title">📝 Demo Credentials:</p>
+          <p>Email: <code>demo@example.com</code></p>
+          <p>Password: <code>demo123</code></p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default Login;
+(9) ProductCard.jsx
+import React, { useState } from 'react';
+import { useCart } from '../context/CartContext';
+import './ProductCard.css';
+
+function ProductCard({ product }) {
+  const { dispatch } = useCart();
+  const [isAdding, setIsAdding] = useState(false);
+
+  const handleAddToCart = () => {
+    dispatch({ type: 'ADD_ITEM', item: product });
+    setIsAdding(true);
+    setTimeout(() => setIsAdding(false), 1000);
+  };
+
+  return (
+    <div className="product-card">
+      <div className="product-badge">New</div>
+      <div className="product-image">
+        <img src={product.image} alt={product.name} />
+      </div>
+      <h3 className="product-title">{product.name}</h3>
+      <p className="product-price">₹{product.price.toLocaleString('en-IN')}</p>
+      <button 
+        className={`add-btn ${isAdding ? 'added' : ''}`} 
+        onClick={handleAddToCart}
+        disabled={isAdding}
+      >
+        {isAdding ? "✓ Added!" : "🛒 Add to Cart"}
+      </button>
+    </div>
+  );
+}
+
+export default ProductCard;
+(10) Register.jsx
+import React, { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import './Auth.css';
+
+function Register({ onSwitch }) {
+  const { register } = useAuth();
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleRegister = (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (password !== confirmPassword) {
+      setError('Passwords do not match!');
+      return;
+    }
+
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters!');
+      return;
+    }
+
+    setIsLoading(true);
+
+    setTimeout(() => {
+      const result = register(email, password, name);
+      if (result.success) {
+        setSuccess('✓ Registration successful! Redirecting...');
+        setTimeout(() => window.location.reload(), 1500);
+      } else {
+        setError(result.message);
+      }
+      setIsLoading(false);
+    }, 500);
+  };
+
+  return (
+    <div className="auth-container">
+      <div className="auth-card">
+        <div className="auth-header">
+          <h1>Create Account 🚀</h1>
+          <p>Join our shopping community</p>
+        </div>
+
+        <form onSubmit={handleRegister} className="auth-form">
+          <div className="form-group">
+            <label htmlFor="name">Full Name</label>
+            <input
+              id="name"
+              type="text"
+              placeholder="Enter your name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="email">Email Address</label>
+            <input
+              id="email"
+              type="email"
+              placeholder="Enter your email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="password">Password</label>
+            <input
+              id="password"
+              type="password"
+              placeholder="Create a password (min 6 chars)"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="confirmPassword">Confirm Password</label>
+            <input
+              id="confirmPassword"
+              type="password"
+              placeholder="Confirm your password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+          </div>
+
+          {error && <div className="error-message">❌ {error}</div>}
+          {success && <div className="success-message">✓ {success}</div>}
+
+          <button type="submit" className="auth-btn" disabled={isLoading}>
+            {isLoading ? '⏳ Creating account...' : '✨ Register'}
+          </button>
+        </form>
+
+        <div className="auth-footer">
+          <p>Already have an account? <button onClick={onSwitch} className="switch-btn">Sign in here</button></p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default Register;
+(11) main.jsx
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App.jsx';
+import './index.css';
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
